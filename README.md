@@ -1,60 +1,145 @@
-# 🦉 OLatency
+<h1 align="center">🦉 OLatency</h1>
+
+<p align="center"><b>Latency &amp; Jitter Monitor</b><br/>
+TCP RTT · HTTP TTFB · DNS · multi-target · SLA gates · export</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0c10?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Category-Network%20/%20DNS-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Part%20of-OwlSec%20Toolkit-7b5ea7?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Version-1.0-cyan?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ONet-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-> **OLatency** — Latency + Jitter Monitor ║
+<p align="center">
+  <a href="https://github.com/owlsecx/OLatency/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://owlsec.org"><b>owlsec.org</b></a>
+</p>
 
 ---
 
-> ⚠️ **AUTHORISED USE ONLY** — Use only on systems you own or have explicit written permission to test. Unauthorised use is illegal.
+> ⚠️ **AUTHORISED USE ONLY** — Measure only hosts and services you own or are authorised to probe. Unauthorised use is illegal.
 
 ---
 
 ## 📌 Overview
 
-OLatency — Latency + Jitter Monitor. Latency + Jitter Monitor (TCP RTT / DNS) Measure round-trip latency with the TCP handshake, DNS resolution latency, and compare two targets head-to-head. Live sparkline, jitter (mean successive difference), mdev, standard deviation and loss — all from the standard library.
+> 🔓 **OLatency is fully open source.** The complete source code is published in
+> this repository under the GNU GPL-3.0. Nothing is hidden: read it, build it, audit it.
+
+`ping` tells you ICMP is up. OLatency tells you what your service actually feels like: the TCP handshake RTT to a port, the HTTP time-to-first-byte of a URL, DNS resolution time — with percentiles, jitter and a live sparkline, not just an average. It compares targets head to head, probes a whole list in parallel and ranks them, and can gate a pipeline on an SLA so a slow or lossy link fails a check instead of quietly degrading.
+
+---
+
+## 💭 Why I built this
+
+ping tells you ICMP is up; it does not tell you what a service feels like. I wanted TCP handshake RTT, HTTP TTFB and DNS timing with percentiles, jitter and an SLA gate I could drop into a pipeline. That is OLatency.
+
+— Khaled.s.Haddad
 
 ---
 
 ## ✨ Features
 
-- Monitor latency and jitter toward configured targets
-- Summarize loss, RTT distribution and stability signals
-- Useful for link quality checks during assessments
-- CLI reporting suitable for continuous sampling
-- Clear graded posture of network responsiveness
-- Export time-series friendly summaries
+- **TCP handshake RTT** with percentiles and jitter
+- **HTTP TTFB** and **DNS** resolution timing
+- **Compare / multi-target** probes ranked fastest-first
+- **SLA gates** for CI and pipelines
+- CSV / JSON export and live sparkline in the TUI
+- Interactive menu, demo and built-in self-test
+- Standard library only — one static binary, fully offline
 
 ---
 
 ## ⚙️ Requirements
 
 - **Linux**
-- **Go 1.21+** (stdlib only; `CGO_ENABLED=0`)
+- From source: Go 1.22 or newer (standard library only)
+
+---
+
+## 📥 Install / Download
+
+**Prebuilt Linux x86-64 binary** — download `OLatency` from the
+[v1.0 release](https://github.com/owlsecx/OLatency/releases/tag/v1.0):
+
+```bash
+chmod +x OLatency
+./OLatency
+```
+
+**From source:**
+
+```bash
+git clone https://github.com/owlsecx/OLatency.git
+cd OLatency
+go build -o OLatency .
+./OLatency
+# or install it into your Go bin directory:
+go install github.com/owlsecx/OLatency@latest
+```
 
 ---
 
 ## 🚀 Usage
 
 ```bash
-go build -ldflags="-s -w" -o OLatency OLatency.go
-./OLatency --help
-./OLatency --target 1.1.1.1 --count 20
-./OLatency --target example.com --format json
-./OLatency --demo
+# TCP handshake RTT, 50 samples, exported to CSV
+OLatency --monitor 1.1.1.1:443 --samples 50 --export rtt.csv
+
+# HTTP time-to-first-byte
+OLatency --http https://example.com --samples 20
+
+# DNS resolution latency, exported
+OLatency --dns example.com --samples 20 --export dns.json
+
+# head-to-head between two targets
+OLatency --compare 1.1.1.1,8.8.8.8
+
+# probe a whole set in parallel, ranked fastest-first
+OLatency --targets 1.1.1.1,8.8.8.8,9.9.9.9 --samples 15
 ```
+
+Run `OLatency` with no flags for the interactive menu. `--help` lists every flag.
+
+---
+
+## 🗂️ Project layout
+
+```
+main.go      flags, CLI modes and the demo
+ui.go        colours, banner, prompts, tables and the sparkline
+measure.go   TCP RTT, HTTP TTFB, stats/percentiles, ranking, SLA and export
+tui.go       interactive menu and per-mode screens
+help.go      in-app help pages
+selftest.go  self-tests
+```
+
+---
+
+## 🔍 Transparency
+
+OLatency is fully open source: the complete code is in this repository, so you can
+read exactly what it does. **No telemetry, no analytics, no licence check-in.**
+It uses only the Go standard library. Verify it yourself — read the source.
+
+Release signing, GPL compliance and vulnerability reporting:
+[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+
+---
+
+## 🤝 Feedback
+
+Found a bug or have an idea? Open an
+[issue](https://github.com/owlsecx/OLatency/issues). Pull requests are welcome.
 
 ---
 
 ## 📦 Part of OwlSec Toolkit
 
-This tool is part of the **OwlSec** suite — a collection of 275+ security and privacy tools.
+OLatency is part of the **OwlSec Toolkit**: 275+ original security and privacy
+tools, shipped in [Owl OS](https://github.com/owlsecx/owl-os).
 
 🔗 [owlsec.org](https://owlsec.org)
 
@@ -62,8 +147,6 @@ This tool is part of the **OwlSec** suite — a collection of 275+ security and 
 
 ## ©️ License
 
-**GNU General Public License v3.0** — © 2026 Owlsec LLC
+© 2026 Khaled.s.Haddad / Owlsec LLC
 
-This tool is free software: its full source code is published in this repository and you may study, modify and redistribute it under the GPL-3.0.
-
-> Other OwlSec tools are separate, independent programs under their own terms; many remain proprietary.
+Released under the [GNU General Public License v3.0](LICENSE).
