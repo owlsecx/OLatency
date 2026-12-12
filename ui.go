@@ -156,7 +156,7 @@ const (
 	APPNAME = "OLatency"
 	SUITE   = "Owl Network Suite"
 	SUBLINE = "TCP RTT · HTTP TTFB · DNS · Jitter · Loss · Compare · Multi-target · Export · SLA"
-	VERSION = "1.1"
+	VERSION = "1.0"
 	AUTHOR  = "khaled.s.haddad"
 	WEBSITE = "owlsec.org"
 )

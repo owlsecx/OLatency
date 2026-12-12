@@ -68,7 +68,7 @@ func runSelfTest() int {
 	check("atoiDef falls back", atoiDef("notnum", 7) == 7)
 	check("atoiDef parses", atoiDef("42", 7) == 42)
 
-	// v1.1: SLA gate.
+	// SLA gate.
 	slaStats := stats{mean: 100, loss: 10}
 	okAvg, _ := slaEval(slaStats, 50, 0)
 	check("slaEval fails when avg over threshold", !okAvg)
@@ -79,7 +79,7 @@ func runSelfTest() int {
 	okNone, _ := slaEval(slaStats, 0, 0)
 	check("slaEval with no thresholds passes", okNone)
 
-	// v1.1: multi-target ranking — fastest first, unreachable last.
+	// Multi-target ranking — fastest first, unreachable last.
 	rs2 := []targetResult{
 		{target: "slow", st: stats{mean: 90}, ok: 3},
 		{target: "down", st: stats{mean: 0}, ok: 0},
@@ -89,7 +89,7 @@ func runSelfTest() int {
 	check("rankResults puts fastest first", rs2[0].target == "fast")
 	check("rankResults sinks unreachable last", rs2[2].target == "down")
 
-	// v1.1: CSV/JSON export round-trip.
+	// CSV/JSON export round-trip.
 	tmp := os.TempDir() + "/olat_selftest.json"
 	_ = exportSamples(tmp, "t", []float64{1, 2, 3}, calcStats([]float64{1, 2, 3}, 3))
 	jb, _ := os.ReadFile(tmp)
