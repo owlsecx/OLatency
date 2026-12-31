@@ -79,7 +79,7 @@ func runSelfTest() int {
 	okNone, _ := slaEval(slaStats, 0, 0)
 	check("slaEval with no thresholds passes", okNone)
 
-	// Multi-target ranking — fastest first, unreachable last.
+	// multi-target ranking — fastest first, unreachable last.
 	rs2 := []targetResult{
 		{target: "slow", st: stats{mean: 90}, ok: 3},
 		{target: "down", st: stats{mean: 0}, ok: 0},
@@ -90,17 +90,27 @@ func runSelfTest() int {
 	check("rankResults sinks unreachable last", rs2[2].target == "down")
 
 	// CSV/JSON export round-trip.
-	tmp := os.TempDir() + "/olat_selftest.json"
-	_ = exportSamples(tmp, "t", []float64{1, 2, 3}, calcStats([]float64{1, 2, 3}, 3))
+	dir, _ := os.MkdirTemp("", "olatency-")
+	defer os.RemoveAll(dir)
+	tmp := dir + "/a.json"
+	one := []run{{"t", 4, []float64{1, 2, 3}, calcStats([]float64{1, 2, 3}, 4)}}
+	_ = writeReport(tmp, "TCP latency", one, nil, "")
 	jb, _ := os.ReadFile(tmp)
 	var jv map[string]interface{}
-	check("exportSamples writes valid JSON", json.Unmarshal(jb, &jv) == nil && jv["target"] == "t")
-	os.Remove(tmp)
-	tmpc := os.TempDir() + "/olat_selftest.csv"
-	_ = exportSamples(tmpc, "t", []float64{1, 2}, calcStats([]float64{1, 2}, 2))
-	cb, _ := os.ReadFile(tmpc)
-	check("exportSamples writes CSV with header", strings.Contains(string(cb), "index,target,rtt_ms"))
-	os.Remove(tmpc)
+	check("JSON export is valid", json.Unmarshal(jb, &jv) == nil && jv["target"] == "t")
+	_ = writeReport(dir+"/a.csv", "TCP latency", one, nil, "")
+	cb, _ := os.ReadFile(dir + "/a.csv")
+	check("CSV export has its header", strings.Contains(string(cb), "index,target,rtt_ms"))
+	back, _, err := readBaseline(tmp)
+	check("an export is read back unchanged", err == nil && len(back) == 1 && approx(back[0].st.loss, 25) && approx(back[0].st.mean, 2))
+	slow := []run{{"t", 3, []float64{10, 20, 30}, calcStats([]float64{10, 20, 30}, 3)}}
+	ch := changes(back, slow)
+	check("comparison marks slower and less loss", len(ch) == 4 && ch[0].worse && ch[3].better)
+	check("no change within the noise", !changes(slow, slow)[0].worse && changes(slow, slow)[0].mark() == "same")
+	page := reportHTML("TCP latency", []run{{"<x>", 1, []float64{1}, calcStats([]float64{1}, 1)}}, nil, "")
+	check("HTML export escapes names", strings.Contains(page, "&lt;x&gt;") && !strings.Contains(page, "<x>"))
+	okDead, _ := slaEval(calcStats(nil, 3), 50, 0)
+	check("slaEval fails when nothing replied", !okDead)
 
 	fmt.Println()
 	if fail == 0 {

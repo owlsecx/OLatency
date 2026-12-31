@@ -29,7 +29,7 @@ func doMonitor() {
 	samples, st := monitor(target, n, true)
 	fmt.Print("\n\n")
 	statsTable(st, n, len(samples))
-	maybeExport(target, samples, st)
+	maybeExport("TCP latency", []run{{target, n, samples, st}})
 	pause()
 }
 
@@ -63,7 +63,7 @@ func doDNSLatency() {
 	fmt.Println()
 	st := calcStats(samples, n)
 	statsTable(st, n, len(samples))
-	maybeExport(host, samples, st)
+	maybeExport("DNS latency", []run{{host, n, samples, st}})
 	pause()
 }
 
@@ -95,17 +95,21 @@ func doCompare() {
 	fmt.Print("\n\n")
 	st1, st2 := calcStats(sa, n), calcStats(sb, n)
 	table([]string{"Metric", "A: " + a, "B: " + b}, [][]string{
-		{"Avg", fmt.Sprintf("%.2f ms", st1.mean), fmt.Sprintf("%.2f ms", st2.mean)},
-		{"Min", fmt.Sprintf("%.2f ms", st1.min), fmt.Sprintf("%.2f ms", st2.min)},
-		{"p95", fmt.Sprintf("%.2f ms", st1.p95), fmt.Sprintf("%.2f ms", st2.p95)},
-		{"Max", fmt.Sprintf("%.2f ms", st1.max), fmt.Sprintf("%.2f ms", st2.max)},
-		{"Jitter", fmt.Sprintf("%.2f ms", st1.jitter), fmt.Sprintf("%.2f ms", st2.jitter)},
+		{"Avg", msText(st1.mean, len(sa)), msText(st2.mean, len(sb))},
+		{"Min", msText(st1.min, len(sa)), msText(st2.min, len(sb))},
+		{"p95", msText(st1.p95, len(sa)), msText(st2.p95, len(sb))},
+		{"Max", msText(st1.max, len(sa)), msText(st2.max, len(sb))},
+		{"Jitter", msText(st1.jitter, len(sa)), msText(st2.jitter, len(sb))},
 		{"Loss", fmt.Sprintf("%.0f %%", st1.loss), fmt.Sprintf("%.0f %%", st2.loss)},
 	})
 	fmt.Println()
 	switch {
 	case len(sa) == 0 && len(sb) == 0:
 		warnMsg("neither target responded")
+	case len(sa) == 0:
+		okMsg("only B responded")
+	case len(sb) == 0:
+		okMsg("only A responded")
 	case st1.mean < st2.mean:
 		okMsg(fmt.Sprintf("A is faster by %.2f ms avg", st2.mean-st1.mean))
 	case st2.mean < st1.mean:
@@ -113,6 +117,7 @@ func doCompare() {
 	default:
 		info("both targets are equal on average")
 	}
+	maybeExport("Comparison", []run{{a, n, sa, st1}, {b, n, sb, st2}})
 	pause()
 }
 
@@ -138,7 +143,7 @@ func doHTTP() {
 	info("Sparkline:  " + col(sparkline(samples), CY) + "   last HTTP status: " + strconv.Itoa(code))
 	fmt.Println()
 	statsTable(st, n, len(samples))
-	maybeExport(url, samples, st)
+	maybeExport("HTTP latency", []run{{url, n, samples, st}})
 	pause()
 }
 
@@ -165,27 +170,45 @@ func doMulti() {
 	info(fmt.Sprintf("Probing %d targets × %d samples (parallel)…", len(targets), n))
 	fmt.Println()
 	rows := [][]string{}
+	var runs []run
 	for i, r := range multiTarget(targets, n) {
+		runs = append(runs, run{r.target, r.n, r.samples, r.st})
 		status := fmt.Sprintf("%.2f ms", r.st.mean)
 		if r.ok == 0 {
 			status = col("unreachable", R)
 		}
 		rows = append(rows, []string{
 			fmt.Sprintf("%d", i+1), r.target, status,
-			fmt.Sprintf("%.2f", r.st.p95), fmt.Sprintf("%.2f", r.st.jitter),
+			strings.TrimSuffix(msText(r.st.p95, r.ok), " ms"), strings.TrimSuffix(msText(r.st.jitter, r.ok), " ms"),
 			fmt.Sprintf("%.0f%%", r.st.loss),
 		})
 	}
 	table([]string{"Rank", "Target", "Avg", "p95", "Jitter", "Loss"}, rows)
+	maybeExport("Multi-target", runs)
 	pause()
 }
 
-func maybeExport(label string, samples []float64, st stats) {
-	out := strings.TrimSpace(prompt("export samples to file? (.csv/.json path or blank)"))
+func maybeExport(mode string, runs []run) {
+	var diff []change
+	when := ""
+	if p := strings.TrimSpace(prompt("compare with an earlier .json report? (path or blank)")); p != "" {
+		old, t, err := readBaseline(p)
+		if err != nil {
+			errMsg(err.Error())
+		} else {
+			diff, when = changes(old, runs), t
+			if when == "" {
+				when = "an unknown time"
+			}
+			showChanges(diff, when)
+			fmt.Println()
+		}
+	}
+	out := strings.TrimSpace(prompt("export to file? (.csv/.json/.html path or blank)"))
 	if out == "" {
 		return
 	}
-	if err := exportSamples(out, label, samples, st); err != nil {
+	if err := writeReport(out, mode, runs, diff, when); err != nil {
 		errMsg(err.Error())
 	} else {
 		okMsg("Wrote " + out)

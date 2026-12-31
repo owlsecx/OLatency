@@ -2,14 +2,11 @@ package main
 
 import (
 	"context"
-	"encoding/csv"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net"
 	"net/http"
 	"net/http/httptrace"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,13 +112,13 @@ func atoiDef(s string, def int) int {
 func statsTable(s stats, n, ok int) {
 	table([]string{"Metric", "Value"}, [][]string{
 		{"Samples", fmt.Sprintf("%d / %d ok", ok, n)},
-		{"Min", fmt.Sprintf("%.2f ms", s.min)},
-		{"Avg", fmt.Sprintf("%.2f ms", s.mean)},
-		{"p95", fmt.Sprintf("%.2f ms", s.p95)},
-		{"Max", fmt.Sprintf("%.2f ms", s.max)},
-		{"Std Dev", fmt.Sprintf("%.2f ms", s.std)},
-		{"Mean Dev (mdev)", fmt.Sprintf("%.2f ms", s.mdev)},
-		{"Jitter", fmt.Sprintf("%.2f ms", s.jitter)},
+		{"Min", msText(s.min, ok)},
+		{"Avg", msText(s.mean, ok)},
+		{"p95", msText(s.p95, ok)},
+		{"Max", msText(s.max, ok)},
+		{"Std Dev", msText(s.std, ok)},
+		{"Mean Dev (mdev)", msText(s.mdev, ok)},
+		{"Jitter", msText(s.jitter, ok)},
 		{"Loss", fmt.Sprintf("%.1f %%", s.loss)},
 	})
 }
@@ -215,6 +212,8 @@ type targetResult struct {
 	st     stats
 	ok     int
 	n      int
+
+	samples []float64
 }
 
 // multiTarget probes several TCP targets concurrently and ranks them by avg RTT.
@@ -231,7 +230,7 @@ func multiTarget(targets []string, n int) []targetResult {
 					samples = append(samples, r)
 				}
 			}
-			results[idx] = targetResult{target: addr, st: calcStats(samples, n), ok: len(samples), n: n}
+			results[idx] = targetResult{target: addr, st: calcStats(samples, n), ok: len(samples), n: n, samples: samples}
 		}(i, t)
 	}
 	wg.Wait()
@@ -249,56 +248,15 @@ func rankResults(rs []targetResult) {
 	})
 }
 
-// exportSamples writes the per-sample series + summary to CSV or JSON by extension.
-func exportSamples(path, label string, samples []float64, st stats) error {
-	lower := strings.ToLower(path)
-	if strings.HasSuffix(lower, ".json") {
-		payload := map[string]interface{}{
-			"tool":    APPNAME,
-			"version": VERSION,
-			"target":  label,
-			"samples": samples,
-			"stats": map[string]float64{
-				"min": st.min, "avg": st.mean, "p95": st.p95, "max": st.max,
-				"std": st.std, "mdev": st.mdev, "jitter": st.jitter, "loss": st.loss,
-			},
-		}
-		b, err := json.MarshalIndent(payload, "", "  ")
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(path, append(b, '\n'), 0644)
-	}
-	// default: CSV.
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	w := csv.NewWriter(f)
-	defer w.Flush()
-	w.Write([]string{"index", "target", "rtt_ms"})
-	for i, v := range samples {
-		w.Write([]string{strconv.Itoa(i + 1), label, fmt.Sprintf("%.3f", v)})
-	}
-	w.Write([]string{})
-	w.Write([]string{"metric", "value"})
-	for _, kv := range [][2]string{
-		{"min", fmt.Sprintf("%.3f", st.min)}, {"avg", fmt.Sprintf("%.3f", st.mean)},
-		{"p95", fmt.Sprintf("%.3f", st.p95)}, {"max", fmt.Sprintf("%.3f", st.max)},
-		{"jitter", fmt.Sprintf("%.3f", st.jitter)}, {"loss_pct", fmt.Sprintf("%.1f", st.loss)},
-	} {
-		w.Write([]string{kv[0], kv[1]})
-	}
-	return w.Error()
-}
-
 // slaEval checks avg/loss against thresholds; returns (ok, reasons). A threshold
 // <= 0 is ignored.
 func slaEval(st stats, maxAvg, maxLoss float64) (bool, []string) {
 	var reasons []string
 	ok := true
-	if maxAvg > 0 && st.mean > maxAvg {
+	if maxAvg > 0 && st.loss >= 100 {
+		ok = false
+		reasons = append(reasons, "no reply, so no average")
+	} else if maxAvg > 0 && st.mean > maxAvg {
 		ok = false
 		reasons = append(reasons, fmt.Sprintf("avg %.2fms > %.2fms", st.mean, maxAvg))
 	}

@@ -45,7 +45,8 @@ func usage() {
 	fmt.Println("    --port STR              default port when HOST has none (default 443)")
 	fmt.Println()
 	sec("OUTPUT & GATES")
-	fmt.Println("    --export FILE           write samples+stats to FILE (.csv or .json)")
+	fmt.Println("    --export FILE           write samples+stats to FILE (.csv, .json or .html)")
+	fmt.Println("    --baseline FILE         compare with an earlier .json report of the same target")
 	fmt.Println("    --sla-avg MS            exit 3 if average RTT exceeds MS")
 	fmt.Println("    --sla-loss PCT          exit 3 if loss exceeds PCT percent")
 	fmt.Println("    --quiet                 print only the average RTT in ms — scriptable")
@@ -60,27 +61,63 @@ func usage() {
 	fmt.Println("    " + APPNAME + " --monitor example.com --sla-avg 80 --sla-loss 5")
 	fmt.Println("    " + APPNAME + " --dns example.com --samples 20 --export dns.json")
 	fmt.Println("    " + APPNAME + " --targets 1.1.1.1,8.8.8.8,9.9.9.9 --samples 15")
+	fmt.Println("    " + APPNAME + " --monitor 1.1.1.1 --baseline monday.json --export today.html")
+	fmt.Println()
+	sec("EXIT CODES")
+	fmt.Println("    0 done, 1 no reply or file error, 2 wrong usage, 3 SLA missed")
 	fmt.Println()
 	rule()
 }
 
-// finishCLI handles the shared tail: export, SLA gate, and (non-quiet) table.
-func finishCLI(title, label string, samples []float64, st stats, n int, quiet bool, export string, slaAvg, slaLoss float64) int {
+// baselineFile is the JSON report of an earlier run to compare with (--baseline).
+var baselineFile string
+
+// finishRuns compares with --baseline and writes --export; the last value is
+// the exit code, 1 if either was not possible.
+func finishRuns(mode string, runs []run, quiet bool, export string) ([]change, string, int) {
+	var diff []change
+	when, rc := "", 0
+	if baselineFile != "" {
+		old, t, err := readBaseline(baselineFile)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "  [✘] "+err.Error())
+			rc = 1
+		} else {
+			diff, when = changes(old, runs), t
+			if when == "" {
+				when = "an unknown time"
+			}
+		}
+	}
 	if export != "" {
-		if err := exportSamples(export, label, samples, st); err != nil {
-			errMsg(err.Error())
+		if err := writeReport(export, mode, runs, diff, when); err != nil {
+			fmt.Fprintln(os.Stderr, "  [✘] "+err.Error())
+			rc = 1
 		} else if !quiet {
 			okMsg("Wrote " + export)
 		}
 	}
-	rc := 0
+	return diff, when, rc
+}
+
+// finishCLI handles the shared tail: export, SLA gate, and (non-quiet) table.
+func finishCLI(mode, title, label string, samples []float64, st stats, n int, quiet bool, export string, slaAvg, slaLoss float64) int {
+	runs := []run{{label, n, samples, st}}
+	diff, when, rc := finishRuns(mode, runs, quiet, export)
+	if len(samples) == 0 && rc == 0 {
+		rc = 1
+	}
 	slaOn := slaAvg > 0 || slaLoss > 0
 	ok, reasons := slaEval(st, slaAvg, slaLoss)
 	if slaOn && !ok {
 		rc = 3
 	}
 	if quiet {
-		fmt.Printf("%.2f\n", st.mean)
+		if len(samples) == 0 {
+			fmt.Println("no reply")
+		} else {
+			fmt.Printf("%.2f\n", st.mean)
+		}
 	} else {
 		banner()
 		header(title)
@@ -93,6 +130,9 @@ func finishCLI(title, label string, samples []float64, st stats, n int, quiet bo
 				errMsg("SLA breach: " + strings.Join(reasons, "; "))
 			}
 		}
+		if when != "" {
+			showChanges(diff, when)
+		}
 	}
 	return rc
 }
@@ -102,7 +142,7 @@ func cliMonitor(target string, n int, quiet bool, export string, slaAvg, slaLoss
 		n = 30
 	}
 	samples, st := monitor(target, n, false)
-	return finishCLI("TCP RTT — "+target, target, samples, st, n, quiet, export, slaAvg, slaLoss)
+	return finishCLI("TCP latency", "TCP RTT — "+target, target, samples, st, n, quiet, export, slaAvg, slaLoss)
 }
 
 func cliHTTP(url string, n int, quiet bool, export string, slaAvg, slaLoss float64) int {
@@ -110,10 +150,10 @@ func cliHTTP(url string, n int, quiet bool, export string, slaAvg, slaLoss float
 		n = 10
 	}
 	samples, st, _ := monitorHTTP(url, n)
-	return finishCLI("HTTP TTFB — "+url, url, samples, st, n, quiet, export, slaAvg, slaLoss)
+	return finishCLI("HTTP latency", "HTTP TTFB — "+url, url, samples, st, n, quiet, export, slaAvg, slaLoss)
 }
 
-func cliMulti(spec string, n int, port string, quiet bool) int {
+func cliMulti(spec string, n int, port string, quiet bool, export string) int {
 	if n <= 0 {
 		n = 10
 	}
@@ -128,11 +168,20 @@ func cliMulti(spec string, n int, port string, quiet bool) int {
 		return 2
 	}
 	res := multiTarget(targets, n)
+	var runs []run
+	for _, r := range res {
+		runs = append(runs, run{r.target, r.n, r.samples, r.st})
+	}
+	diff, when, rc := finishRuns("Multi-target", runs, quiet, export)
 	if quiet {
 		for _, r := range res {
+			if r.ok == 0 {
+				fmt.Println(r.target + " unreachable")
+				continue
+			}
 			fmt.Printf("%s %.2f\n", r.target, r.st.mean)
 		}
-		return 0
+		return rc
 	}
 	banner()
 	header("Multi-Target Ranking")
@@ -143,10 +192,13 @@ func cliMulti(spec string, n int, port string, quiet bool) int {
 			avg = "unreachable"
 		}
 		rows = append(rows, []string{fmt.Sprintf("%d", i+1), r.target, avg,
-			fmt.Sprintf("%.2f", r.st.p95), fmt.Sprintf("%.0f%%", r.st.loss)})
+			strings.TrimSuffix(msText(r.st.p95, r.ok), " ms"), fmt.Sprintf("%.0f%%", r.st.loss)})
 	}
 	table([]string{"Rank", "Target", "Avg", "p95", "Loss"}, rows)
-	return 0
+	if when != "" {
+		showChanges(diff, when)
+	}
+	return rc
 }
 
 func cliDNS(host string, n int, quiet bool) int {
@@ -167,10 +219,10 @@ func cliDNSFull(host string, n int, quiet bool, export string, slaAvg, slaLoss f
 			samples = append(samples, el)
 		}
 	}
-	return finishCLI("DNS latency — "+host, host, samples, calcStats(samples, n), n, quiet, export, slaAvg, slaLoss)
+	return finishCLI("DNS latency", "DNS latency — "+host, host, samples, calcStats(samples, n), n, quiet, export, slaAvg, slaLoss)
 }
 
-func cliCompare(spec string, n int, quiet bool) int {
+func cliCompare(spec string, n int, port string, quiet bool, export string) int {
 	parts := strings.SplitN(spec, ",", 2)
 	if len(parts) != 2 {
 		errMsg("--compare needs two targets: A,B")
@@ -179,8 +231,12 @@ func cliCompare(spec string, n int, quiet bool) int {
 	if n <= 0 {
 		n = 15
 	}
-	a := parseHostPort(parts[0], "443")
-	b := parseHostPort(parts[1], "443")
+	a := parseHostPort(parts[0], port)
+	b := parseHostPort(parts[1], port)
+	if a == "" || b == "" {
+		errMsg("--compare needs two targets: A,B")
+		return 2
+	}
 	var sa, sb []float64
 	for i := 0; i < n; i++ {
 		if r, ok := tcpRTT(a, 2*time.Second); ok {
@@ -191,19 +247,26 @@ func cliCompare(spec string, n int, quiet bool) int {
 		}
 	}
 	st1, st2 := calcStats(sa, n), calcStats(sb, n)
+	diff, when, rc := finishRuns("Comparison", []run{{a, n, sa, st1}, {b, n, sb, st2}}, quiet, export)
 	if quiet {
-		fmt.Printf("%.2f %.2f\n", st1.mean, st2.mean)
-		return 0
+		word := func(v float64, k int) string {
+			return strings.TrimSuffix(strings.ReplaceAll(msText(v, k), "no reply", "-"), " ms")
+		}
+		fmt.Println(word(st1.mean, len(sa)), word(st2.mean, len(sb)))
+		return rc
 	}
 	banner()
 	header("Compare — " + a + " vs " + b)
 	table([]string{"Metric", "A: " + a, "B: " + b}, [][]string{
-		{"Avg", fmt.Sprintf("%.2f ms", st1.mean), fmt.Sprintf("%.2f ms", st2.mean)},
-		{"p95", fmt.Sprintf("%.2f ms", st1.p95), fmt.Sprintf("%.2f ms", st2.p95)},
-		{"Jitter", fmt.Sprintf("%.2f ms", st1.jitter), fmt.Sprintf("%.2f ms", st2.jitter)},
+		{"Avg", msText(st1.mean, len(sa)), msText(st2.mean, len(sb))},
+		{"p95", msText(st1.p95, len(sa)), msText(st2.p95, len(sb))},
+		{"Jitter", msText(st1.jitter, len(sa)), msText(st2.jitter, len(sb))},
 		{"Loss", fmt.Sprintf("%.0f %%", st1.loss), fmt.Sprintf("%.0f %%", st2.loss)},
 	})
-	return 0
+	if when != "" {
+		showChanges(diff, when)
+	}
+	return rc
 }
 
 func runDemo() {
@@ -238,6 +301,7 @@ func main() {
 		fSelf   = flag.Bool("selftest", false, "")
 		fVer    = flag.Bool("version", false, "")
 	)
+	flag.StringVar(&baselineFile, "baseline", "", "")
 	flag.Usage = usage
 	flag.Parse()
 	if *fNoCol {
@@ -257,11 +321,11 @@ func main() {
 	case *fHTTP != "":
 		os.Exit(cliHTTP(strings.TrimSpace(*fHTTP), *fN, *fQuiet, *fExport, *fSLAAvg, *fSLALos))
 	case *fTgts != "":
-		os.Exit(cliMulti(*fTgts, *fN, *fPort, *fQuiet))
+		os.Exit(cliMulti(*fTgts, *fN, *fPort, *fQuiet, *fExport))
 	case *fDNS != "":
 		os.Exit(cliDNSFull(strings.TrimSpace(*fDNS), *fN, *fQuiet, *fExport, *fSLAAvg, *fSLALos))
 	case *fCmp != "":
-		os.Exit(cliCompare(*fCmp, *fN, *fQuiet))
+		os.Exit(cliCompare(*fCmp, *fN, *fPort, *fQuiet, *fExport))
 	default:
 		interactive()
 	}

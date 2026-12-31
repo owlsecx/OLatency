@@ -4,16 +4,16 @@
 TCP RTT · HTTP TTFB · DNS · multi-target · SLA gates · export</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-ONet-0a0a0a?style=flat-square&labelColor=b30000" alt="Category ONet"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Go 1.22+"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ONet-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OLatency/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OLatency/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -46,9 +46,11 @@ ping tells you ICMP is up; it does not tell you what a service feels like. I wan
 - **HTTP TTFB** and **DNS** resolution timing
 - **Compare / multi-target** probes ranked fastest-first
 - **SLA gates** for CI and pipelines
-- CSV / JSON export and live sparkline in the TUI
+- CSV / JSON export, live sparkline in the TUI
 - Interactive menu, demo and built-in self-test
 - Standard library only — one static binary, fully offline
+- **HTML report** with the samples drawn in order
+- **Comparison** with an earlier run: average, p95, jitter and loss, before and now
 
 ---
 
@@ -62,7 +64,7 @@ ping tells you ICMP is up; it does not tell you what a service feels like. I wan
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OLatency` from the
-[v1.0 release](https://github.com/owlsecx/OLatency/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OLatency/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OLatency
@@ -99,9 +101,17 @@ OLatency --compare 1.1.1.1,8.8.8.8
 
 # probe a whole set in parallel, ranked fastest-first
 OLatency --targets 1.1.1.1,8.8.8.8,9.9.9.9 --samples 15
+
+# save a run, compare a later one with it
+OLatency --monitor 1.1.1.1 --export monday.json
+OLatency --monitor 1.1.1.1 --baseline monday.json --export today.html
 ```
 
 Run `OLatency` with no flags for the interactive menu. `--help` lists every flag.
+
+Exit codes: `0` done, `1` no reply or a file error, `2` wrong usage, `3` the SLA was missed.
+
+---
 
 ---
 
@@ -114,6 +124,8 @@ measure.go   TCP RTT, HTTP TTFB, stats/percentiles, ranking, SLA and export
 tui.go       interactive menu and per-mode screens
 help.go      in-app help pages
 selftest.go  self-tests
+report.go    CSV / JSON / HTML export and the comparison of two runs
+html.go      the page frame of the HTML report
 ```
 
 ---

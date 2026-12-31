@@ -117,7 +117,8 @@ var owlHelpTips = []owlHelpItem{
 	{"*", "TCP-handshake RTT includes connection setup, so it is a little higher than ICMP ping but needs no privileges and traverses most firewalls on port 443."},
 	{"*", "--quiet on the CLI prints only the average ms, handy in scripts: MS=$(OLatency --monitor host --quiet)."},
 	{"*", "p95 is the 95th-percentile latency — a better tail-latency signal than max for noisy links."},
-	{"*", "--export FILE saves the per-sample series + summary as .csv or .json (chosen by extension); the monitor/DNS/HTTP menu runs also offer this."},
+	{"*", "--export FILE saves the per-sample series + summary as .csv, .json or .html (chosen by extension); every menu run also offers this."},
+	{"*", "--baseline FILE compares the run with an earlier .json export of the same target: average, p95, jitter and loss, before and now."},
 	{"*", "--sla-avg MS and --sla-loss PCT turn OLatency into a CI/monitoring gate: it exits 3 if the threshold is breached."},
 	{"*", "--targets a,b,c ranks many endpoints in parallel — handy for picking the closest mirror or resolver."},
 }
